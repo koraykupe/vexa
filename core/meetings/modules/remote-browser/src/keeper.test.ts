@@ -34,7 +34,8 @@ function google(screens: Screen[], onPassword: (pw: string) => number | null) {
   const has = (sel: string) => {
     const f = screens[i].fields;
     if (sel.includes('type="password"')) return f.includes('password');
-    if (sel.includes('type="email"')) return f.includes('email');
+    // Google's identifier page (2026-12): input#identifierId, type="text" — no type="email" input.
+    if (sel.includes('#identifierId')) return f.includes('email');
     if (sel.startsWith('[data-identifier=')) return f.includes('chooser');
     return false;
   };
