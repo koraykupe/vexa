@@ -62,7 +62,8 @@ export function isGoogleAccountsPage(url: string): boolean {
   }
 }
 
-const EMAIL_INPUT = 'input[type="email"]';
+// Google's identifier field is a type="text" input#identifierId (seen 2026-12); type="email" kept for older pages.
+const EMAIL_INPUT = 'input#identifierId, input[type="email"]';
 const PASSWORD_INPUT = 'input[type="password"][name="Passwd"], input[type="password"]';
 
 async function visible(page: Page, selector: string): Promise<boolean> {
