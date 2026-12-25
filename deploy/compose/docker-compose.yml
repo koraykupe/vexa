@@ -407,6 +407,8 @@ services:
       - MINIO_SECRET_KEY=${MINIO_SECRET_KEY:-vexa-secret-key}
       - MINIO_BUCKET=${MINIO_BUCKET:-vexa}
       - MINIO_SECURE=${MINIO_SECURE:-false}
+      # Raw capture tapes kept for debugging, in bytes; the oldest go first. Empty = 50 GiB.
+      - SIGNAL_TAPE_BUDGET_BYTES=${SIGNAL_TAPE_BUDGET_BYTES:-}
       - LOG_LEVEL=${LOG_LEVEL:-info}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8080/health').status==200 else 1)"]
