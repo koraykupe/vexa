@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# clean-bots — remove finished meeting-bot containers whose files are safely in object storage
+# (host cron). The runtime leaves every exited bot behind, about 100 MB each, until the disk is
+# full; Postgres then cannot record a meeting's end and its recording is never delivered.
+#
+#   crontab:  17 * * * * root /opt/vexa/deploy/compose/bin/clean-bots >> /var/log/vexa-clean-bots.log 2>&1
+#
+# Removes a container only when ALL hold:
+#   - its name is vexa-mtg-<meeting>-<id> and it has exited;
+#   - it ended at least MIN_AGE_H hours ago (24), or DISK_MIN_AGE_H (2) with the disk at DISK_PCT (80) %;
+#   - its own log says the raw tape was uploaded, and no part failed or was left behind for its size.
+# Any other finished container is kept and named in the log. Plain `docker rm`: never a running
+# container (no -f), never a volume (no -v), never an image. DRY_RUN=1 only says what it would do.
+set -euo pipefail
+MIN_AGE_H="${MIN_AGE_H:-24}"
+DISK_MIN_AGE_H="${DISK_MIN_AGE_H:-2}"
+DISK_PCT="${DISK_PCT:-80}"
+stamp() { date -u +%Y-%m-%dT%H:%M:%SZ; }
+used() { df --output=pcent / | tail -1 | tr -dc 0-9; }
+
+before=$(used)
+age_h=$MIN_AGE_H
+[ "$before" -lt "$DISK_PCT" ] || age_h=$DISK_MIN_AGE_H
+cutoff=$(( $(date +%s) - age_h * 3600 ))
+removed=0
+kept=""
+
+for id in $(docker ps -aq --no-trunc --filter status=exited --filter 'name=^/?vexa-mtg-[0-9]+-'); do
+  info=$(docker inspect -f '{{.Name}} {{.State.FinishedAt}}' "$id" 2>/dev/null) || continue
+  name=${info%% *}; name=${name#/}
+  ended=$(date -d "${info#* }" +%s 2>/dev/null) || continue
+  [ "$ended" -le "$cutoff" ] || continue
+  # Read whole, then matched: a `grep -q` on the pipe would stop docker mid-write under pipefail.
+  tape=$(docker logs "$id" 2>&1 | grep -F 'capture_signal.tape_upload' || true)
+  if ! grep -F 'capture_signal.tape_uploaded"' <<<"$tape" | grep -qF '"part":"captured-signal"' \
+    || grep -qE 'capture_signal\.tape_upload_(failed|skipped)"' <<<"$tape"; then
+    kept="$kept $name"
+    continue
+  fi
+  if [ "${DRY_RUN:-0}" = 1 ]; then
+    echo "$(stamp) clean-bots: would remove $name"
+  elif docker rm "$id" >/dev/null; then
+    echo "$(stamp) clean-bots: removed $name"
+  else
+    kept="$kept $name"
+    continue
+  fi
+  removed=$((removed + 1))
+done
+
+if [ "$removed" -gt 0 ] || [ "$before" -ge "$DISK_PCT" ]; then
+  echo "$(stamp) clean-bots: disk ${before}% -> $(used)%, containers $removed, upload not proven:${kept:- none}"
+fi

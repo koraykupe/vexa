@@ -425,6 +425,10 @@ services:
       storage-init:
         condition: service_completed_successfully
     networks: [vexa]
+    # Bounded: Docker keeps a container's log for as long as the container lives.
+    logging:
+      driver: json-file
+      options: {max-size: "50m", max-file: "5"}
     restart: unless-stopped
 
   gateway:

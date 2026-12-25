@@ -59,6 +59,24 @@ def _now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+# ``transcriptions.language`` is VARCHAR(10). OpenAI-compatible STT names the detected language in
+# English ("turkish"), and these names do not fit; one such row fails its whole flush batch.
+_LANGUAGE_COLUMN_CHARS = 10
+_LONG_LANGUAGE_CODES = {"azerbaijani": "az", "haitian creole": "ht", "luxembourgish": "lb"}
+
+
+def _durable_language(value) -> Optional[str]:
+    """The segment's language as the durable row can hold it: unchanged when it fits, the ISO code
+    for a known longer name, else NULL. The words matter more than their label, so a language tag
+    never keeps a segment out of the store."""
+    if value is None:
+        return None
+    language = str(value)
+    if len(language) <= _LANGUAGE_COLUMN_CHARS:
+        return language
+    return _LONG_LANGUAGE_CODES.get(language.strip().lower())
+
+
 def _build_share_grant(mode: str, allowed_emails, expires_in_sec: int) -> "tuple[dict, str]":
     """The share-grant record and its one-time secret. ONE definition, because there are now two
     ways to address the meeting it is minted on — the (platform, native) pair and the ROW id — and
@@ -970,7 +988,7 @@ class SqlAlchemyTranscriptStore:
             rows.append({
                 "mid": int(meeting_id), "start": start, "end": end,
                 "text": seg.get("text") or "", "speaker": seg.get("speaker"),
-                "lang": seg.get("language"), "uid": seg.get("session_uid"),
+                "lang": _durable_language(seg.get("language")), "uid": seg.get("session_uid"),
                 "segid": str(sid), "created": _dt.utcnow(),
             })
         if not rows:
